@@ -23,7 +23,7 @@ function credit(cover) {
 }
 function meta(article) { return `<div class="meta">${clock}<time datetime="${escape(article.publishedAt)}">${escape(date(article.publishedAt))}</time><span class="separator">·</span><span>${escape(article.readingMinutes)} min de lecture</span></div>`; }
 function bookmark(article, label = false) { const active = saved.has(article.slug); return `<button class="bookmark ${active ? 'saved' : ''}" data-bookmark="${escape(article.slug)}" aria-pressed="${active}" aria-label="${active ? 'Retirer des favoris' : 'Ajouter aux favoris'} : ${escape(article.title)}">${icon}${label ? `<span>${active ? 'Enregistré' : 'Enregistrer'}</span>` : ''}</button>`; }
-function articleUrl(article) { return `?article=${encodeURIComponent(article.slug)}`; }
+function articleUrl(article) { return `/articles/${encodeURIComponent(article.slug)}${article.languageCode&&article.languageCode!=='fr'?`?lang=${encodeURIComponent(article.languageCode)}`:''}`; }
 function card(article) { return `<article class="news-card"><a class="card-image" data-article="${escape(article.slug)}" href="${escape(articleUrl(article))}" tabindex="-1" aria-hidden="true">${photo(article.cover)}</a><span class="category-name">${escape(article.categoryName)}</span><a data-article="${escape(article.slug)}" href="${escape(articleUrl(article))}"><h3>${escape(article.title)}</h3></a><p class="excerpt">${escape(article.excerpt)}</p><div class="card-bottom">${meta(article)}${bookmark(article)}</div>${credit(article.cover)}</article>`; }
 function empty(title, description, retry = false) { return `<div class="empty-state"><h3>${escape(title)}</h3><p>${escape(description)}</p>${retry ? '<button class="button outline" data-retry>Réessayer</button>' : ''}</div>`; }
 
@@ -121,7 +121,7 @@ document.addEventListener('click',async event=>{
     if(state.favorites)loadArticles(); return;
   }
   const articleLink=event.target.closest('[data-article]');
-  if(articleLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button===0){event.preventDefault();openArticle(articleLink.dataset.article);return;}
+  if(articleLink)return;
   const category=event.target.closest('[data-category]');
   if(category){const value=category.dataset.category;filter(value||'all',value==='');closeMenu();if(value!=='')$('#actualites').scrollIntoView();return;}
   const chip=event.target.closest('[data-filter]');if(chip){filter(chip.dataset.filter,false);return;}
@@ -146,4 +146,5 @@ window.addEventListener('popstate',()=>{const slug=new URL(location.href).search
 $('#edition-date').textContent=new Intl.DateTimeFormat('fr-CD',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Kinshasa'}).format(new Date());
 $('#year').textContent=new Date().getFullYear();
 loadHome();loadArticles();loadChannels();loadMedia();
-const initialArticle=new URL(location.href).searchParams.get('article');if(initialArticle)openArticle(initialArticle,false);
+const initialArticle=new URL(location.href).searchParams.get('article');if(initialArticle)location.replace(`/articles/${encodeURIComponent(initialArticle)}`);
+

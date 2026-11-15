@@ -1,12 +1,17 @@
 {
   "name": "lacruche-news-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Prototype web responsive et API de lecture Lacruche.cd",
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.9" },
   "scripts": {
-    "start": "node server/index.js",
-    "test": "node --test"
-  }
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test --experimental-test-isolation=none",
+    "db:bundle":"node scripts/build-schema.js",
+    "admin:bootstrap":"node --env-file-if-exists=.env scripts/bootstrap-admin.js",
+    "jobs:run":"node --env-file-if-exists=.env scripts/jobs.js"
+  },
+  "dependencies":{"pg":"^8.16.3"}
 }
+

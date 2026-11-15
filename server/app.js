@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeError } from './security.js';
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mimeTypes = {
@@ -139,10 +140,12 @@ function sendJson(response, request, status, value) {
 
 async function serveStatic(request, response, pathname, rootDir) {
   const isIndex = pathname === '/' || pathname === '/index.html';
-  if (!isIndex && !pathname.startsWith('/assets/lacruche/')) throw failure('NOT_FOUND', 'Page introuvable.', 404);
-  const relative = isIndex ? 'index.html' : pathname.slice(1);
+  const isAdmin = pathname === '/admin' || pathname === '/admin/';
+  const adminAsset=pathname.startsWith('/assets/admin/');
+  if (!isIndex && !isAdmin && !adminAsset && !pathname.startsWith('/assets/lacruche/')) throw failure('NOT_FOUND', 'Page introuvable.', 404);
+  const relative = isIndex ? 'index.html' : isAdmin?'admin.html':pathname.slice(1);
   const filePath = resolve(rootDir, relative);
-  const allowedRoot = isIndex ? resolve(rootDir) : resolve(rootDir, 'assets/lacruche');
+  const allowedRoot = isIndex||isAdmin ? resolve(rootDir) : resolve(rootDir,adminAsset?'assets/admin':'assets/lacruche');
   if (!filePath.startsWith(`${allowedRoot}${sep}`)) throw failure('FORBIDDEN', 'Chemin non autorisé.', 403);
   if (!mimeTypes[extname(filePath)]) throw failure('NOT_FOUND', 'Fichier introuvable.', 404);
   let canonical;
@@ -152,21 +155,18 @@ async function serveStatic(request, response, pathname, rootDir) {
   if (!canonical.startsWith(`${realRoot}${sep}`)) throw failure('FORBIDDEN', 'Chemin non autorisé.', 403);
   if (!(await stat(canonical)).isFile()) throw failure('NOT_FOUND', 'Fichier introuvable.', 404);
   const body = await readFile(canonical);
-  response.writeHead(200, { 'Content-Type': mimeTypes[extname(filePath)], 'Content-Length': body.byteLength, 'Cache-Control': isIndex ? 'no-cache' : 'public, max-age=3600' });
+  if(isAdmin||adminAsset)response.setHeader('X-Robots-Tag','noindex,nofollow');
+  response.writeHead(200, { 'Content-Type': mimeTypes[extname(filePath)], 'Content-Length': body.byteLength, 'Cache-Control': isIndex||isAdmin ? 'no-store' : 'public, max-age=3600' });
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
-export function createApp({ rootDir = defaultRoot, content } = {}) {
+export function createApp({ rootDir = defaultRoot, content,dispatch } = {}) {
   const repository = content ?? JSON.parse(readFileSync(resolve(rootDir, 'data/content.json'), 'utf8'));
   return createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     response.setHeader('X-Frame-Options', 'SAMEORIGIN');
     try {
-      if (!['GET', 'HEAD'].includes(request.method)) {
-        response.setHeader('Allow', 'GET, HEAD');
-        throw failure('METHOD_NOT_ALLOWED', 'Méthode non autorisée.', 405);
-      }
       let url;
       try { url = new URL(request.url, 'http://localhost'); }
       catch { throw failure('INVALID_URL', 'URL invalide.'); }
@@ -174,14 +174,19 @@ export function createApp({ rootDir = defaultRoot, content } = {}) {
       try { pathname = decodeURIComponent(url.pathname); }
       catch { throw failure('INVALID_URL', 'Encodage de chemin invalide.'); }
       if (pathname.includes('\0') || pathname.includes('\\')) throw failure('INVALID_URL', 'Chemin invalide.');
+      if(dispatch){const result=await dispatch({request,pathname,params:url.searchParams});if(result){const json=typeof result.body!=='string'&&!Buffer.isBuffer(result.body),body=json?JSON.stringify(result.body):result.body;response.writeHead(result.status||200,{'Content-Type':json?'application/json; charset=utf-8':'text/html; charset=utf-8','Content-Length':Buffer.byteLength(body||''),'Cache-Control':'no-store',...result.headers});response.end(request.method==='HEAD'?undefined:body);return;}}
+      if (!['GET', 'HEAD'].includes(request.method)) {response.setHeader('Allow','GET, HEAD');throw failure('METHOD_NOT_ALLOWED','Méthode non autorisée.',405);}
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         sendJson(response, request, 200, routeApi(pathname, url.searchParams, repository));
       } else {
         await serveStatic(request, response, pathname, rootDir);
       }
-    } catch (error) {
+    } catch (caught) {
+      const error=normalizeError(caught);for(const[k,v]of Object.entries(error.headers||{}))response.setHeader(k,v);
       const status = Number.isInteger(error.status) ? error.status : 500;
-      sendJson(response, request, status, { error: { code: error.code && status < 500 ? error.code : 'INTERNAL_ERROR', message: status < 500 ? error.message : 'Une erreur interne est survenue.' } });
+      const safe=status<500||['DATABASE_NOT_CONFIGURED','DATABASE_UNAVAILABLE','DEPENDENCY_UNAVAILABLE','PAYMENT_NOT_CONFIGURED','INVALID_SITE_URL'].includes(error.code);
+      sendJson(response, request, status, { error: { code: error.code&&safe?error.code:'INTERNAL_ERROR', message:safe?error.message:'Une erreur interne est survenue.' } });
     }
   });
 }
+

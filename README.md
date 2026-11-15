@@ -1,53 +1,65 @@
-# Lacruche.cd — site web et API
+# Lacruche.cd — site web et cœur éditorial
 
-Première conception du portail d’actualité Lacruche.cd : interface web pour ordinateur et mobile, avec une API de lecture versionnée que la future application React Native pourra réutiliser.
+Cette version ajoute au site responsive un backend PostgreSQL, une administration et des pages d’articles rendues côté serveur. Le schéma original `db/schema.sql` et ses référentiels restent conservés.
 
-## Démarrer
+## Installation
 
-Node.js 22 ou plus récent suffit. Aucune dépendance npm n’est nécessaire.
+Node.js 22.9 ou plus récent et PostgreSQL 16 sont requis pour les comptes et publications réelles.
 
 ```bash
+npm install
+cp .env.example .env
+```
+
+Configurer `DATABASE_URL` et l’origine du site `SITE_URL`. En production, utiliser `NODE_ENV=production` et une origine HTTPS. Sans PostgreSQL configuré, le site sert seulement ses articles de démonstration ; l’administration répond explicitement 503 et n’enregistre aucune fausse publication.
+
+Pour une base neuve :
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/backend.sql
+```
+
+Le fichier SQL unique contient le schéma, les données de référence et la migration éditoriale. Pour une base existante initialisée avec le schéma d’origine, appliquer seulement `db/migrations/002_editorial.sql`. Ne pas rejouer le fichier complet sur une base existante. Sauvegarder la base et tester la migration sur une copie avant mise en service.
+
+Créer le premier administrateur, mot de passe transmis par l’entrée standard ou `ADMIN_PASSWORD` pour cette commande uniquement :
+
+```bash
+npm run admin:bootstrap -- --email admin@votre-domaine.cd --name Administrateur
 npm start
 ```
 
-Ouvrir `http://localhost:3000`. `PORT` et `HOST` peuvent personnaliser l’écoute du serveur. Le navigateur doit utiliser cette adresse HTTP : ouvrir directement `index.html` ne permet pas de charger l’API.
+Aucun compte ou mot de passe par défaut n’est livré. Le premier administrateur reçoit aussi le rôle auteur. La validation par une autre personne reste obligatoire lorsque la règle des quatre yeux est activée. Le site démarre sur `http://localhost:3000`, l’administration sur `/admin`.
+
+## Fonctionnalités
+
+- Comptes lecteurs, sessions opaques hachées, mots de passe scrypt, cookies HttpOnly et jetons Bearer pour un futur client natif.
+- Auteurs/journalistes, relecteurs, publicateurs, modérateurs et administrateurs. Création et blocage de comptes, attribution des rôles, conservation du dernier administrateur actif.
+- Brouillon, soumission, corrections motivées, validation, programmation, publication et archivage selon les transitions PostgreSQL. Historique de révisions et détection des conflits de sauvegarde.
+- Éditeur à blocs : paragraphes, intertitres, citations, images/vidéos par URL, YouTube, Facebook, liens, WhatsApp, boutons et bannières. Aucun HTML arbitraire n’est exécuté.
+- Articles gratuits ou premium, prix gérés par un administrateur, extraits publics et attribution/révocation individuelle d’un accès. Les blocs payants ne sont jamais transmis à un lecteur verrouillé.
+- Commentaires authentifiés en attente de modération, réponses liées au même article et fermeture des commentaires.
+- API de gestion des rubriques, pays, continents, médias par URL, bannières, partenaires, chaînes, flux et sources. L’interface d’administration couvre les articles, comptes et commentaires ; les autres catalogues se gèrent par l’API documentée.
+- Pages SEO avec contenu lisible sans JavaScript, canoniques, Open Graph, miniature, NewsArticle/BreadcrumbList, RSS de résumés, sitemaps paginés et sitemap Google News. Archives par catégorie, continent et pays. Les démonstrations, recherches et outils administratifs sont exclus de l’indexation.
+
+Les publications programmées et fins de suspension nécessitent une tâche serveur toutes les minutes :
+
+```bash
+npm run jobs:run
+```
+
+## Raccordements restant à réaliser
+
+Le paiement en ligne, les collecteurs automatiques RSS/API/XMLTV/YouTube, le téléversement binaire et le transcodage ne sont pas livrés dans cette reconstruction. Les routes de paiement refusent explicitement l’opération tant qu’un prestataire n’est pas intégré. Les accès premium manuels, les médias par URL et la configuration des sources existent déjà ; aucun flux externe n’est annoncé comme actif sans configuration.
+
+La synchronisation native, les notifications push et le dépôt React Native `news-mobile` restent la phase suivante. Le domaine, le certificat, les sauvegardes et le déploiement du service PostgreSQL doivent être raccordés sur l’hébergement réel.
+
+## Vérification
 
 ```bash
 npm test
+node scripts/build-schema.js --check
 ```
 
-Les tests vérifient les filtres et la pagination, les règles de publication, les réponses premium, les routes et l’accès aux fichiers publics. Ils appellent le véritable gestionnaire HTTP en mémoire, sans ouvrir de socket. L’écoute TCP étant interdite dans l’environnement d’exécution utilisé, le transport HTTP et le rendu dans un navigateur restent à vérifier sur l’environnement de déploiement.
+La reconstruction actuelle passe **51 tests** : lectures de démonstration existantes, authentification, autorisations, blocs, protection des mutations, projections premium et SEO. Les tests utilisent des gestionnaires HTTP en mémoire et des doubles PostgreSQL. Cette reconstruction n’a pas été exécutée sur PostgreSQL réel ni vérifiée dans un navigateur ; les anciens résultats de tests réalisés avant la perte de l’environnement ne sont pas revendiqués pour ce nouveau code.
 
-## État de cette version
-
-- Articles et médias issus de `data/content.json`, explicitement marqués comme démonstration. Les dates des exemples sont absolues ; ils ne constituent pas des informations récentes vérifiées.
-- Recherche et rubriques via `/api/v1/articles`, accueil via `/api/v1/home` et lecture via `/api/v1/articles/:slug`.
-- Emplacements préparés pour la vidéo, l’audio et les directs TV, TNT et radio. Aucun flux n’est configuré et aucune diffusion n’est annoncée comme active.
-- Photographies chargées depuis Wikimedia Commons. Leurs crédits figurent dans les données des articles ; les références complètes sont dans `assets/lacruche/photo-sources.json`. L’affichage de ces images nécessite un accès réseau du navigateur.
-- Le serveur expose uniquement la page d’accueil, les ressources de `assets/lacruche/` aux formats autorisés et l’API publique. Les fichiers de données, les sources serveur et le dossier `db/` ne sont pas servis.
-
-## Structure
-
-```text
-index.html                  Interface web
-assets/lacruche/             Identité visuelle, styles, scripts et crédits
-server/app.js                Routes HTTP et projections publiques
-server/index.js              Démarrage du serveur
-data/content.json            Contenus de démonstration
-test/api.test.js             Tests de l’API et des fichiers publics
-docs/api.md                  Contrat API et raccordement futur
-db/                         Schéma PostgreSQL existant du dépôt
-```
-
-Le serveur actuel ne se connecte pas à PostgreSQL et n’écrit pas de contenu. Le schéma existant du dossier `db/` est conservé pour la prochaine étape. Les formulaires de rédaction, l’authentification, les paiements, les importateurs et les tâches planifiées restent à développer.
-
-## Suite du développement
-
-1. Terminer et valider le site web sur ordinateur et navigateur mobile.
-2. Raccorder l’API aux vues et fonctions PostgreSQL existantes, puis aux publications réelles de la rédaction.
-3. Ajouter les connecteurs partenaires RSS, API JSON, XMLTV et YouTube, puis les lecteurs et les flux autorisés.
-4. Créer ensuite le dépôt distinct **news-mobile**, avec une application **React Native pour Android et iPhone** consommant le même contrat `/api/v1`.
-
-Voir [le contrat API](docs/api.md) pour les routes et les précautions de raccordement au schéma existant. L’application native et son dépôt ne sont pas créés à cette étape.
-
-Le modèle HTML d’origine et sa documentation restent dans le dépôt ; leurs mentions de licence et d’attribution sont conservées.
+Voir [l’API](docs/api.md), [les comptes et publications](docs/admin-api.md) et [le SEO](docs/seo.md). Le modèle d’origine et ses mentions de licence restent conservés dans le dépôt.

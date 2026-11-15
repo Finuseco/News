@@ -1,3 +1,9 @@
+# Mise à niveau éditoriale 002
+
+La reconstruction actuelle ajoute `migrations/002_editorial.sql`. Installation neuve : `backend.sql` (généré depuis le schéma, les référentiels et la migration). Base existante : appliquer uniquement la migration 002 manquante. Ne pas rejouer le fichier complet. Cette nouvelle migration n’a pas été exécutée sur PostgreSQL réel dans cet environnement réinitialisé ; valider sur une copie de la base avant déploiement. Les anciens résultats de tests ne sont pas repris pour ce nouveau code.
+
+---
+
 # Base de données PostgreSQL
 
 Base unique pour le site, l'API et l'application Android.
